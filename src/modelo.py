@@ -3,6 +3,14 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 
+KS = [2, 3, 4, 5, 6]
+SEMENTES = [0, 1, 2, 3, 4]
+NOMES_REGRAS = {
+    0: "freq baixa / valor baixo",
+    1: "freq baixa / valor alto",
+    2: "freq alta / valor baixo",
+    3: "freq alta / valor alto",
+}
 
 def padronizar(rfm):
     x = rfm[["recencia","frequencia","valor"]].astype(float).copy()
