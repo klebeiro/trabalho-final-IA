@@ -1,0 +1,30 @@
+{
+  "python": "3.13.5",
+  "sistema": "Linux-6.12.113+-x86_64-with-glibc2.41",
+  "scikit-learn": "1.9.1",
+  "pandas": "3.1.2",
+  "numpy": "2.5.5",
+  "matplotlib": "3.11.2",
+  "k_testados": [
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "sementes_kmeans": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "n_init": 10,
+  "max_iter": 300,
+  "semente_amostra_silhueta": 42,
+  "tamanho_amostra_silhueta": 2000,
+  "clientes": 4338,
+  "grupos_vazios_kmeans": "nenhum",
+  "tempo_experimentos_s": 3.93,
+  "limite_tempo": "sem orçamento externo; k-means usa max_iter e n_init acima"
+}

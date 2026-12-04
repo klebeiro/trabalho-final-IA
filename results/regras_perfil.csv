@@ -1,0 +1,5 @@
+grupo,descricao,clientes,recencia_media,recencia_mediana,frequencia_media,frequencia_mediana,valor_medio,valor_mediano,percentual
+0,freq baixa / valor baixo,1347,159.87,139.0,1.0,1.0,261.33,230.25,31.1
+1,freq baixa / valor alto,146,132.84,86.0,1.0,1.0,1810.24,1007.66,3.4
+2,freq alta / valor baixo,822,90.93,58.0,2.51,2.0,420.86,422.76,18.9
+3,freq alta / valor alto,2023,46.57,25.0,7.4,5.0,3929.38,1747.66,46.6
