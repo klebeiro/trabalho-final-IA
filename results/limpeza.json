@@ -1,0 +1,13 @@
+{
+  "linhas_originais": 541909,
+  "removidas_sem_cliente": 135080,
+  "removidas_cancelamento": 8905,
+  "removidas_quantidade_nao_positiva": 0,
+  "removidas_preco_nao_positivo": 40,
+  "linhas_finais": 397884,
+  "clientes": 4338,
+  "data_referencia": "2011-12-10",
+  "arquivo": "Online Retail.xlsx",
+  "bytes": 23715344,
+  "sha256": "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d"
+}
