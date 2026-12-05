@@ -4,22 +4,24 @@ import time
 from itertools import combinations
 
 import matplotlib
-matplotlib.use("Agg"); import matplotlib.pyplot as plt
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import sklearn
 from sklearn.metrics import adjusted_rand_score, silhouette_score
 
 from src.dados import RAIZ, RFM_CSV
-from src.modelo import grupos_vazios, padronizar, perfil, rodar_kmeans, segmentar_regras
+from src.modelo import KS, MAX_ITER, N_INIT, NOMES_REGRAS, SEMENTES, grupos_vazios, padronizar, perfil, rodar_kmeans, segmentar_regras
 
 RES = RAIZ / "results"
-ks = [2, 3, 4, 5, 6]; sementes = [0, 1, 2, 3, 4]
+SEMENTE_AMOSTRA = 42
+TAM_AMOSTRA = 2000
 
 
 def amostra_fixa(n):
-    rng = np.random.default_rng(42)
-    return rng.choice(n, size=min(2000, n), replace=False)
+    rng = np.random.default_rng(SEMENTE_AMOSTRA)
+    return rng.choice(n, size=min(TAM_AMOSTRA, n), replace=False)
 
 
 def silhueta(x, rotulos, idx):
@@ -31,12 +33,16 @@ def silhueta(x, rotulos, idx):
 
 def main():
     RES.mkdir(exist_ok=True)
-    rfm = pd.read_csv(RFM_CSV); x = padronizar(rfm); idx = amostra_fixa(len(rfm))
+    rfm = pd.read_csv(RFM_CSV)
+    x = padronizar(rfm)
+    idx = amostra_fixa(len(rfm))
 
     inicio = time.perf_counter()
-    linhas = []; particoes = {}; vazios_kmeans = []
-    for k in ks:
-        for s in sementes:
+    linhas = []
+    particoes = {}
+    vazios_kmeans = []
+    for k in KS:
+        for s in SEMENTES:
             rot, ine = rodar_kmeans(x, k, s)
             particoes[(k, s)] = rot
             ausentes = [g for g in range(k) if g not in set(rot)]
@@ -47,9 +53,9 @@ def main():
     por_semente.to_csv(RES / "kmeans_por_semente.csv", index=False)
 
     resumo = []
-    for k in ks:
+    for k in KS:
         sub = por_semente[por_semente["k"] == k]
-        aris = [adjusted_rand_score(particoes[(k, a)], particoes[(k, b)]) for a, b in combinations(sementes, 2)]
+        aris = [adjusted_rand_score(particoes[(k, a)], particoes[(k, b)]) for a, b in combinations(SEMENTES, 2)]
         resumo.append({
             "k": k,
             "silhueta_media": sub["silhueta"].mean(),
@@ -59,32 +65,34 @@ def main():
             "ari_medio": np.mean(aris),
             "ari_minimo": np.min(aris),
         })
-    resumo = pd.DataFrame(resumo); resumo.to_csv(RES / "kmeans_resumo_por_k.csv", index=False)
+    resumo = pd.DataFrame(resumo)
+    resumo.to_csv(RES / "kmeans_resumo_por_k.csv", index=False)
 
-    nomes = {
-        0: "freq baixa / valor baixo",
-        1: "freq baixa / valor alto",
-        2: "freq alta / valor baixo",
-        3: "freq alta / valor alto",
-    }
-    regras = segmentar_regras(rfm); vazios = grupos_vazios(regras); sil_regras = silhueta(x, regras, idx)
+    regras = segmentar_regras(rfm)
+    vazios = grupos_vazios(regras)
+    sil_regras = silhueta(x, regras, idx)
     pd.DataFrame([{
         "silhueta_regras": sil_regras,
-        "grupos_vazios": ",".join(str(nomes[g]) for g in vazios) or "nenhum",
+        "grupos_vazios": ",".join(str(NOMES_REGRAS[g]) for g in vazios) or "nenhum",
     }]).to_csv(RES / "regras_resumo.csv", index=False)
 
     p = perfil(rfm, regras)
-    p.insert(1, "descricao", p["grupo"].map(nomes)); p.to_csv(RES / "regras_perfil.csv", index=False)
+    p.insert(1, "descricao", p["grupo"].map(NOMES_REGRAS))
+    p.to_csv(RES / "regras_perfil.csv", index=False)
 
+    # k-means com semente 0 pra cada k: tamanhos e perfis
     perfis = []
-    for k in ks:
-        pk = perfil(rfm, particoes[(k, 0)]); pk.insert(0, "k", k); perfis.append(pk)
+    for k in KS:
+        pk = perfil(rfm, particoes[(k, 0)])
+        pk.insert(0, "k", k)
+        perfis.append(pk)
     pd.concat(perfis).to_csv(RES / "kmeans_perfis_semente0.csv", index=False)
 
     rotulos = rfm[["CustomerID"]].copy()
-    for k in ks:
+    for k in KS:
         rotulos[f"kmeans_k{k}"] = particoes[(k, 0)]
-    rotulos["regras"] = regras; rotulos.to_csv(RES / "segmentos_semente0.csv", index=False)
+    rotulos["regras"] = regras
+    rotulos.to_csv(RES / "segmentos_semente0.csv", index=False)
 
     elapsed = time.perf_counter() - inicio
     ambiente = {
@@ -94,11 +102,11 @@ def main():
         "pandas": pd.__version__,
         "numpy": np.__version__,
         "matplotlib": matplotlib.__version__,
-        "k_testados": ks,
-        "sementes_kmeans": sementes,
-        "n_init": 10,
-        "max_iter": 300,
-        "semente_amostra_silhueta": 42,
+        "k_testados": KS,
+        "sementes_kmeans": SEMENTES,
+        "n_init": N_INIT,
+        "max_iter": MAX_ITER,
+        "semente_amostra_silhueta": SEMENTE_AMOSTRA,
         "tamanho_amostra_silhueta": int(len(idx)),
         "clientes": int(len(rfm)),
         "grupos_vazios_kmeans": vazios_kmeans or "nenhum",

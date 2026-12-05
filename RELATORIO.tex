@@ -1,0 +1,218 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.15cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.07}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{1.1ex plus 0.2ex}{0.5ex}
+\titlespacing*{\subsection}{0pt}{0.9ex plus 0.2ex}{0.4ex}
+\setlength{\parskip}{0.25ex}
+\setlength{\parindent}{1.25em}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\newcommand{\fonte}[1]{\par\nopagebreak{\centering\footnotesize Fonte: #1\par}}
+\pagestyle{plain}
+
+\begin{document}
+\begin{center}
+{\large\bfseries Relatório técnico: Projeto 10 - Segmentação de perfis de consumo}\\[0.55em]
+{\small
+Disciplina: Inteligência Artificial \quad Professor: Wellington Franco}\\[0.45em]
+{\small
+Antonio Romario Carlos de Melo -- 582864 \quad
+Klênisson Mateus Oliveira Ribeiro -- 512323\\
+João Marcelo Gomes Vieira -- 509506 \quad
+Kauan Santana de Sousa -- 514488}
+\end{center}
+
+\section{Problema}
+
+A segmentação de clientes a partir do histórico de compras é uma forma de identificar perfis de consumo quando não existem classes definidas de antemão. Este trabalho consiste na realização de um estudo comparativo entre o k-means, depois da padronização dos atributos, e uma segmentação simples por regras, de forma a apresentar os grupos em um painel exploratório. O usuário previsto é um analista ou um membro de equipe de marketing que precisa inspecionar os perfis, trocar o número de grupos, localizar um identificador e exportar a associação entre clientes e segmentos, sem editar código.
+
+A unidade de análise é o cliente, identificado de forma anonimizada. Cada linha da base é um item de nota, e uma mesma compra pode ocupar várias linhas. O problema, portanto, é resumir o comportamento de cada cliente e descobrir grupos sem rótulo prévio. Sem classes verdadeiras de segmento, a qualidade é avaliada pela compactação, pela estabilidade e pela facilidade de interpretação, e não por acurácia.
+
+\section{Fonte e qualidade dos dados}
+
+A base utilizada é a \emph{Online Retail} do repositório UCI Machine Learning Repository \cite{chen2015}, doada por Daqing Chen (London South Bank University). O arquivo usado é \texttt{Online Retail.xlsx} (23.715.344 bytes e 541.909 linhas), com transações de 1º de dezembro de 2010 a 9 de dezembro de 2011, sob licença CC BY 4.0. A planilha foi obtida em 2 de dezembro de 2026. A URL, o DOI e o SHA-256 conferido estão em \texttt{DADOS.md} e em \texttt{results/limpeza.json}. A planilha completa não entra no repositório. O script \texttt{python -m src.dados} a baixa, e uma amostra permitida está em \texttt{data/samples/transacoes\_demonstracao.csv}.
+
+O modelo usa \texttt{CustomerID}, \texttt{InvoiceNo}, \texttt{InvoiceDate}, \texttt{Quantity} e \texttt{UnitPrice}. Os campos \texttt{StockCode}, \texttt{Description} e \texttt{Country} existem na planilha e ficam de fora. O recorte analisa compras válidas, e não a receita líquida de devoluções. Os filtros foram aplicados na ordem da Tabela~\ref{tab:limpeza}, com as remoções registradas em \texttt{results/limpeza.json}.
+
+\begin{table}[ht]
+\centering
+\caption{Linhas removidas em cada etapa da limpeza.}
+\label{tab:limpeza}
+\small
+\begin{tabular}{lr}
+\toprule
+Etapa & Linhas removidas \\
+\midrule
+Sem \texttt{CustomerID} & 135.080 \\
+Nota com prefixo C (cancelamento) & 8.905 \\
+Quantidade $\leq$ 0 & 0 \\
+Preço unitário $\leq$ 0 & 40 \\
+Linhas finais & 397.884 \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pelo autor.}
+\end{table}
+
+A quantidade não positiva removeu zero linhas porque as quantidades negativas já estavam nas notas de cancelamento. Restaram 4.338 clientes. A data de referência do RFM é 10 de dezembro de 2011, o dia seguinte à maior data válida.
+
+A qualidade da base impõe restrições. Cerca de 25\% das linhas não têm cliente e são descartadas, como a nota 536414. Trinta e três identificadores aparecem apenas em cancelamentos e não entram no RFM. Um exemplo é o cliente 12503, que só tem a nota C540271. A distribuição de valor é assimétrica: a mediana é 674 e a média é 2.054, e o cliente 14911 chega a frequência 201 e valor 143.825. A loja é do Reino Unido, o período é 2010--2011 e há muitos atacadistas, o que limita a generalização.
+
+\section{Representação}
+
+Cada cliente é representado por três atributos de recência, frequência e valor (RFM), em uma linha. A recência é o número de dias entre a última compra e a data de referência. A frequência é o número de notas distintas, e não o número de linhas de produto. O valor é a soma de quantidade vezes preço unitário.
+
+A conferência manual para três clientes da base, com referência em 10/12/2011, resultou em: 12347 (recência 3, frequência 7, valor 4.310,00); 12583 (3, 15, 7.281,38); e 14911 (2, 201, 143.825,06). A frequência do cliente 12347, por exemplo, conta sete notas, não as dezenas de itens dessas notas.
+
+Antes do k-means, frequência e valor recebem a transformação $\mathrm{log1p}(x)=\ln(1+x)$, que comprime a cauda longa e aceita zero. Os três atributos são então padronizados com média 0 e desvio 1 (\texttt{StandardScaler}). O k-means agrupa por distância euclidiana. Sem essa padronização, o valor em milhares dominaria a frequência, em geral de poucas notas, e a recência em dias. Os perfis mostrados ao usuário permanecem nas unidades originais: dias, número de notas e libras. A segmentação por regras usa frequência e valor originais, cortados pela mediana. A comparação entre os métodos, contudo, é feita no mesmo espaço padronizado.
+
+\section{Algoritmos}
+
+Foram comparadas duas abordagens sobre os mesmos clientes. A primeira é o k-means da biblioteca scikit-learn 1.9.1 \cite{sklearn,sklearn-guide}. O algoritmo posiciona $k$ centróides, atribui cada ponto ao mais próximo e move cada centróide para a média do seu grupo, até convergir. Foram testados $k\in\{2,3,4,5,6\}$, intervalo compatível com 4.338 entidades e com o enunciado, e as sementes 0 a 4. Cada ajuste usa \texttt{n\_init = 10} e \texttt{max\_iter = 300}: dez partidas, e permanece a de menor inércia. A semente fixa a inicialização e torna a partição reproduzível.
+
+A segunda abordagem, usada como referência simples, combina frequência abaixo ou acima da mediana com valor abaixo ou acima da mediana, o que forma quatro grupos. A igualdade é atribuída ao grupo ``acima''. Na base, a mediana da frequência é 2, de modo que um cliente com exatamente duas notas já entra em frequência alta. Nenhum dos quatro grupos ficou vazio (1.347, 146, 822 e 2.023 clientes).
+
+Os grupos obtidos não são classes verdadeiras. Sem rótulos de referência, não se calcula acurácia, e uma partição não é usada como gabarito da outra. O critério do k-means é a proximidade ao centróide no espaço padronizado. O das regras é o corte pelas medianas.
+
+\section{Arquitetura}
+
+O sistema separa interface, preparação, núcleo de IA e persistência, e pode ser percorrido sem editar código. O módulo \texttt{src/dados.py} obtém a planilha, aplica a limpeza e gera o RFM. O módulo \texttt{src/modelo.py} padroniza os atributos, ajusta o k-means e aplica as regras. O script \texttt{src/experimentos.py} calcula métricas, perfis e gráficos. O painel \texttt{app.py}, feito em Streamlit, oferece escolha de $k$ e semente, filtros, distribuição dos grupos, perfil nas unidades originais, busca por \texttt{CustomerID}, projeção por análise de componentes principais (PCA) identificada como visualização, comparação com as regras e exportação em CSV. A persistência em \texttt{src/historico.py} grava parâmetros e métricas em SQLite (\texttt{data/historico.db}) e permite consultar o histórico.
+
+A aba Verificações do painel reproduz o RFM dos três clientes conferidos e mostra a exclusão do cancelamento (cliente 12503) e da nota sem cliente (536414). As mensagens de erro tratam identificador que não é número, cliente inexistente, arquivo de RFM ausente e filtro que não deixa nenhum registro.
+
+\section{Protocolo experimental}
+
+As duas abordagens foram avaliadas em condições equivalentes, no espaço padronizado, depois do \texttt{log1p} e do \texttt{StandardScaler}. A silhueta usou uma amostra fixa de 2.000 clientes, com semente 42, a mesma em todos os $k$ e nas regras, de forma a tornar a comparação justa. A silhueta só é calculada quando há pelo menos dois grupos não vazios.
+
+Para cada $k$ e cada semente foram registrados silhueta e inércia. A estabilidade foi medida pelo índice de Rand ajustado (ARI) entre as partições das cinco sementes, com dez pares por $k$. Os perfis, com tamanho, média e mediana de recência, frequência e valor, foram calculados nas unidades originais. Para o k-means, os perfis apresentados neste relatório correspondem à semente 0. Não houve orçamento externo de tempo. O limite operacional é o \texttt{max\_iter}. A execução dos experimentos neste ambiente (Python 3.13.5, scikit-learn 1.9.1, Linux x86\_64) durou 3,93\,s e não produziu grupos vazios no k-means. O registro completo está em \texttt{results/ambiente.json}. Os scripts \texttt{python -m src.dados} e \texttt{python -m src.experimentos} reproduzem as tabelas e os gráficos.
+
+\section{Métricas e resultados}
+
+A silhueta de um ponto compara a distância média ao próprio grupo ($a$) com a distância média ao grupo vizinho mais próximo ($b$): $(b-a)/\max(a,b)$. O índice vai de $-1$ a $1$. Valores mais altos indicam grupos mais compactos e separados. A inércia é a soma das distâncias ao quadrado até o centróide e sempre cai quando $k$ aumenta, por isso é lida junto com o gráfico do cotovelo e com a silhueta. O ARI mede o acordo entre partições, já descontado o acaso: 1 é identidade e 0 é acordo equivalente ao acaso.
+
+A Tabela~\ref{tab:metricas} apresenta a média e a dispersão das cinco sementes. A Figura~\ref{fig:silhueta} mostra a silhueta, com a linha das regras. A Figura~\ref{fig:inercia} mostra a inércia e a Figura~\ref{fig:ari} mostra o ARI.
+
+\begin{table}[ht]
+\centering
+\caption{Silhueta, inércia e estabilidade do k-means (média das sementes 0 a 4) e silhueta das regras. Silhueta calculada na amostra fixa de 2.000 clientes (semente 42).}
+\label{tab:metricas}
+\small
+\begin{tabular}{ccccc}
+\toprule
+$k$ & Silhueta & Inércia & ARI médio & ARI mínimo \\
+\midrule
+2 & 0,412 & 6.872 & 1,000 & 1,000 \\
+3 & 0,415 & 4.299 & 0,999 & 0,997 \\
+4 & 0,385 & 3.242 & 0,988 & 0,980 \\
+5 & 0,337 & 2.761 & 0,999 & 0,998 \\
+6 & 0,325 & 2.397 & 0,978 & 0,960 \\
+regras (4 grupos) & 0,162 & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pelo autor.}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.72\textwidth]{relatorio-fig/silhueta.png}
+\caption{Silhueta média do k-means por $k$ e silhueta das regras (linha tracejada).}
+\label{fig:silhueta}
+\fonte{Elaborado pelo autor.}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.72\textwidth]{relatorio-fig/inercia.png}
+\caption{Inércia média do k-means por $k$ (gráfico do cotovelo).}
+\label{fig:inercia}
+\fonte{Elaborado pelo autor.}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.72\textwidth]{relatorio-fig/estabilidade_ari.png}
+\caption{Estabilidade: ARI médio e mínimo entre as sementes, para cada $k$.}
+\label{fig:ari}
+\fonte{Elaborado pelo autor.}
+\end{figure}
+
+O melhor valor de silhueta ocorreu em $k=3$ (0,415), muito próximo de $k=2$ (0,412). A inércia cai de forma acentuada de 2 para 3, de 6.872 para 4.299, e depois suaviza, o que é compatível com um cotovelo em torno de três grupos. A estabilidade é alta em todos os $k$, com ARI médio entre 0,978 e 1,000. O $k=6$ é o menos estável, ainda assim com ARI mínimo 0,960. Nenhum grupo do k-means ficou vazio.
+
+A Tabela~\ref{tab:perfis} apresenta os perfis de $k=3$ e semente 0, nas unidades originais. O grupo 0 reúne clientes recentes, frequentes e de maior valor (30,5\%). O grupo 1, o maior (46,9\%), tem recência moderada, cerca de duas notas e valor próximo da mediana da base. O grupo 2 (22,6\%) está há cerca de 256 dias sem comprar, em geral com uma única nota e valor baixo.
+
+\begin{table}[ht]
+\centering
+\caption{Perfis do k-means com $k=3$ e semente 0 (unidades originais).}
+\label{tab:perfis}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Grupo & Clientes & Recência média & Freq.\ média & Valor médio \\
+\midrule
+0 (recentes e ativos) & 1.323 (30,5\%) & 31 dias & 9,8 & 5.494 \\
+1 (intermediários) & 2.036 (46,9\%) & 55 dias & 2,1 & 615 \\
+2 (há muito sem comprar) & 979 (22,6\%) & 256 dias & 1,4 & 398 \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pelo autor.}
+\end{table}
+
+As regras são fáceis de explicar, mas separam menos: a silhueta fica em 0,162, contra 0,385 do k-means com $k=4$ e 0,415 com $k=3$. O grupo de frequência baixa e valor alto tem só 146 clientes (3,4\%), e o grupo de frequência alta e valor alto concentra 46,6\%. Isso acontece porque o empate vai para cima e a mediana da frequência é 2. A maior parte de quem compra mais de uma vez acaba no quadrante alto. O k-means, ao usar também a recência e a posição dos centróides, forma grupos mais compactos no espaço padronizado. Essa diferença justifica o modelo diante da referência simples, sem transformar os grupos em classes verdadeiras.
+
+Entre os valores de $k$ testados, $k=3$ é o recorte que melhor equilibra silhueta, cotovelo, estabilidade e interpretação. Um $k$ maior só se justificaria se fosse preciso um recorte mais fino e ainda interpretável. Pelos números, a partir de $k=4$ a silhueta já cai.
+
+\section{Limitações}
+
+Os grupos descrevem esta loja, neste período, e não um varejo genérico. A exclusão de 135.080 linhas sem identificador e de 33 clientes só com cancelamento reduz a cobertura: o painel não encontra, por exemplo, o identificador 12503. O \texttt{log1p} reduz o efeito da cauda longa, mas clientes extremos como o 14911 continuam atípicos e influenciam os centróides.
+
+A silhueta e a inércia medem compactação no espaço transformado, e não utilidade de negócio nem acerto de classe. A amostra de 2.000 torna a silhueta tratável, porém é uma estimativa. A semente dessa amostra está registrada para a repetição do cálculo. A PCA do painel serve só para visualização: as duas componentes explicam 72,1\% e 21,5\% da variância, 93,6\% no total, e 6,4\% se perdem na projeção. O agrupamento ocorre no espaço de três atributos, e não nesse plano.
+
+Filtros estreitos na interface podem esvaziar a tabela. O sistema avisa e pede para ampliar os intervalos. O enunciado prevê equipes de cinco integrantes. Esta equipe tem quatro, o que deve ser confirmado com o professor.
+
+\section{Conclusão}
+
+Este trabalho consistiu na realização de um estudo comparativo entre o k-means e uma segmentação por regras, a partir de atributos RFM obtidos da base \emph{Online Retail}, de forma a apresentar os grupos em um painel com filtros, busca, exportação e histórico. Com os números desta execução, $k=3$ é a partição mais equilibrada entre silhueta, cotovelo, estabilidade e interpretação. As regras permanecem úteis como referência, mas são claramente menos compactas. Os grupos devem ser lidos como uma proposta exploratória, e não como uma classificação com gabarito.
+
+\section*{Referências}
+\begin{thebibliography}{9}
+\bibitem{chen2015}
+Chen, D. (2015). \emph{Online Retail} [Dataset]. UCI Machine Learning Repository. \url{https://doi.org/10.24432/C5BW33}. Acesso em 2 dez.\ 2026. Página da base: \url{https://archive.ics.uci.edu/dataset/352/online+retail}.
+
+\bibitem{chen2012}
+Chen, D., Sain, S.~L. e Guo, K. (2012). Data mining for the online retail industry: A case study of RFM model-based customer segmentation using data mining. \emph{International Journal of Computer Applications in Technology}, 45(4), 241--249.
+
+\bibitem{sklearn}
+Pedregosa, F. et al. (2011). Scikit-learn: Machine Learning in Python. \emph{Journal of Machine Learning Research}, 12, 2825--2830.
+
+\bibitem{sklearn-guide}
+Scikit-learn. \emph{User Guide - Clustering}, versão 1.9.1. \url{https://scikit-learn.org/stable/modules/clustering.html}. Acesso em 2 dez.\ 2026.
+
+\bibitem{aima}
+Russell, S. e Norvig, P. (2020). \emph{Artificial Intelligence: A Modern Approach} (4\textordfeminine\ ed.). Pearson. Capítulos sobre aprendizado de máquina e, no que couber, a distinção entre tarefas com e sem rótulo. Página dos autores: \url{https://aima.cs.berkeley.edu/}.
+\end{thebibliography}
+
+\section*{Contribuições individuais}
+
+A equipe tem quatro integrantes. Cada um é responsável por explicar, no código e na apresentação, a parte indicada abaixo.
+
+\begin{description}
+\item[Antonio Romario Carlos de Melo \textup{(582864)}] preparação dos dados (\texttt{src/dados.py}), limpeza com contagens por etapa, cálculo do RFM, \texttt{DADOS.md} e testes de aceitação ligados à conferência manual e às exclusões.
+\item[Klênisson Mateus Oliveira Ribeiro \textup{(512323)}] núcleo de IA (\texttt{src/modelo.py}), incluindo \texttt{log1p}, padronização, k-means (valores de $k$ e sementes) e a segmentação por regras.
+\item[João Marcelo Gomes Vieira \textup{(509506)}] experimentos e resultados (\texttt{src/experimentos.py}), métricas (silhueta, inércia e ARI), gráficos, perfis dos grupos e a discussão de limitações.
+\item[Kauan Santana de Sousa \textup{(514488)}] interface e persistência (\texttt{app.py}, \texttt{src/historico.py}), painel Streamlit, exportação, histórico em SQLite, README e integração do fluxo para o usuário.
+\end{description}
+
+\end{document}
